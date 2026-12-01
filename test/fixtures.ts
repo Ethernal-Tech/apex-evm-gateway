@@ -127,9 +127,10 @@ export async function deployGatewayFixtures() {
   const blockNumber = await ethers.provider.getBlockNumber();
   const abiCoder = new ethers.AbiCoder();
   const address = ethers.Wallet.createRandom().address;
+  const chainId = (await ethers.provider.getNetwork()).chainId;
   const data = abiCoder.encode(
-    ["tuple(uint64, uint64, uint256, tuple(address, uint256)[])"],
-    [[1, blockNumber + 100, 1, [[address, 1000]]]]
+    ["tuple(uint64, uint64, uint256, tuple(address, uint256)[], uint256, address)"],
+    [[1, blockNumber + 100, 1, [[address, 1000]], chainId, gatewayContractAddress]]
   );
 
   const validatorSetChange = {
@@ -137,6 +138,8 @@ export async function deployGatewayFixtures() {
     _validatorsSetNumber: 1n,
     _ttl: 9999999999n,
     _validatorsChainData: [{ key: [123n, 456n, 789n, 101112n] }],
+    chainId,
+    gateway: gatewayContractAddress,
   };
 
   return {
