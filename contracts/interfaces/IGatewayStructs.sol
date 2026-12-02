@@ -13,6 +13,8 @@ interface IGatewayStructs {
         uint64 ttlExpired;
         uint256 feeAmount;
         ReceiverDeposit[] receivers;
+        uint256 chainId;
+        address gateway;
     }
     
     struct ValidatorSetChange {
@@ -20,6 +22,8 @@ interface IGatewayStructs {
         uint256 _validatorsSetNumber;
         uint256 _ttl;
         ValidatorChainData[] _validatorsChainData;
+        uint256 chainId;
+        address gateway;
     }
 
     struct ReceiverDeposit {
@@ -52,10 +56,12 @@ interface IGatewayStructs {
     error NotPredicate();
     error NotPredicateOrOwner();
     error InvalidSignature();
+    error InvalidPayload();
     error ZeroAddress();
     error WrongValue(uint256 expected, uint256 received);
     error BatchAlreadyExecuted();
     error TransferFailed();
+    error WrongDestination();
     error WrongValidatorsSetValue();
     error InsufficientFeeAmount(uint256 minFeeAmount, uint256 feeAmount);
     error InvalidBridgingAmount(uint256 minBridgingAmount, uint256 bridgingAmount );

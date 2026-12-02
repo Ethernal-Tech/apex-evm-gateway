@@ -147,11 +147,13 @@ describe("Gateway Contract", function () {
     }
 
     let dataArray = [];
+    const chainId = (await ethers.provider.getNetwork()).chainId;
+    const gatewayAddress = await gateway.getAddress();
 
     for (let i = 0; i < 100; i++) {
       const data = abiCoder.encode(
-        ["tuple(uint64, uint64, uint256, tuple(address, uint256)[])"],
-        [[i + 1, blockNumber + 100, 1, [[addresses[i], 200]]]]
+        ["tuple(uint64, uint64, uint256, tuple(address, uint256)[], uint256, address)"],
+        [[i + 1, blockNumber + 100, 1, [[addresses[i], 200]], chainId, gatewayAddress]]
       );
       dataArray.push(data);
     }
@@ -210,11 +212,13 @@ describe("Gateway Contract", function () {
     }
 
     let dataArray = [];
+    const chainId = (await ethers.provider.getNetwork()).chainId;
+    const gatewayAddress = await gateway.getAddress();
 
     for (let i = 0; i < 100; i++) {
       const data = abiCoder.encode(
-        ["tuple(uint64, uint64, uint256, tuple(address, uint256)[])"],
-        [[i + 1, blockNumber + 100, 1, [[addresses[i], 200]]]]
+        ["tuple(uint64, uint64, uint256, tuple(address, uint256)[], uint256, address)"],
+        [[i + 1, blockNumber + 100, 1, [[addresses[i], 200]], chainId, gatewayAddress]]
       );
       dataArray.push(data);
     }
@@ -285,8 +289,8 @@ it("Deposit should emit TTLExpired if TTL expired", async () => {
   const abiCoder = new ethers.AbiCoder();
   const address = ethers.Wallet.createRandom().address;
   const dataTTLExpired = abiCoder.encode(
-    ["tuple(uint64, uint64, uint256, tuple(uint8, address, uint256)[])"],
-    [[1, blockNumber - 1, 1, [[1, address, 100]]]]
+    ["tuple(uint64, uint64, uint256, tuple(address, uint256)[], uint256, address)"],
+    [[1, blockNumber - 1, 1, [[address, 100]], (await ethers.provider.getNetwork()).chainId, await gateway.getAddress()]]
   );
 
   const depositTx = await gateway.deposit(
