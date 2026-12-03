@@ -64,9 +64,7 @@ contract NativeTokenPredicate is
             revert NotContractAddress(_nativeTokenWalletAddress);
 
         gateway = _gatewayAddress;
-        nativeTokenWallet = INativeTokenWallet(
-            payable(_nativeTokenWalletAddress)
-        );
+        nativeTokenWallet = INativeTokenWallet(_nativeTokenWalletAddress);
     }
 
     function resetBatchId() external onlyOwner {

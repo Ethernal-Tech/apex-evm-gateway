@@ -23,6 +23,13 @@ jobs:
     name: Unit Tests
     uses: ./.github/workflows/unit-test.yml
     if: |
-      inputs.unit_test || 
-      github.event_name == 'pull_request' || 
+      inputs.unit_test ||
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+  tempo_test:
+    name: Tempo Tests
+    uses: ./.github/workflows/tempo-test.yml
+    if: |
+      inputs.unit_test ||
+      github.event_name == 'pull_request' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')

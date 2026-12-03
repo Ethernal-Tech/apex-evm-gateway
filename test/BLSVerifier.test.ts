@@ -21,6 +21,7 @@ describe("BLSVerifier", function () {
     before(async () => {
         const BLSVerifierTest = await ethers.getContractFactory("BLSVerifierTest");
         blsVerifierTest = await BLSVerifierTest.deploy();
+        await blsVerifierTest.waitForDeployment();
     });
 
     it("verifyBLSSignature returns true for correct mutlisig 1", async () => {

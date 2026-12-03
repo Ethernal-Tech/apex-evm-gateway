@@ -4,11 +4,13 @@ pragma solidity ^0.8.24;
 import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IGateway} from "./interfaces/IGateway.sol";
 import {IGatewayStructs} from "./interfaces/IGatewayStructs.sol";
 import {INativeTokenPredicate} from "./interfaces/INativeTokenPredicate.sol";
+import {INativeTokenWallet} from "./interfaces/INativeTokenWallet.sol";
 import {TokenFactory} from "./tokens/TokenFactory.sol";
 import {Utils} from "./Utils.sol";
 import {IValidators} from "./Validators.sol";
@@ -20,6 +22,7 @@ contract Gateway is
     IGateway,
     Initializable,
     OwnableUpgradeable,
+    PausableUpgradeable,
     Utils,
     UUPSUpgradeable
 {
@@ -52,6 +55,7 @@ contract Gateway is
         uint16 _currencyTokenId
     ) public initializer {
         __Ownable_init(msg.sender);
+        __Pausable_init();
         __UUPSUpgradeable_init();
         minFee = _minFee;
         minBridgingAmount = _minBridgingAmount;
@@ -114,6 +118,7 @@ contract Gateway is
     /// @custom:reverts TokenIdAlreadyRegistered If `_tokenId` has already been registered.
     /// @custom:reverts NotContractAddress If `_lockUnlockSCAddress` is not a valid contract.
     /// @custom:reverts TokenAddressAlreadyRegistered If `_lockUnlockSCAddress` was already registered.
+    /// @custom:reverts CurrencyTokenAddress If `_lockUnlockSCAddress` is the currency token.
     /// @custom:emits TokenRegistered Emitted after successful registration of a token.
     function registerToken(
         address _lockUnlockSCAddress,
@@ -135,6 +140,15 @@ contract Gateway is
             _contractAddress = tokenFactory.createToken(_name, _symbol);
         } else if (!_isContract(_lockUnlockSCAddress)) {
             revert NotContractAddress(_lockUnlockSCAddress);
+        } else if (
+            _lockUnlockSCAddress ==
+            INativeTokenWallet(
+                nativeTokenPredicate.getNativeTokenWalletAddress()
+            ).currencyToken()
+        ) {
+            // The currency balance in NativeTokenWallet backs currency payouts only;
+            // registering it under another tokenId would mix the two balances.
+            revert CurrencyTokenAddress();
         }
 
         nativeTokenPredicate.setTokenInfo(
@@ -153,7 +167,7 @@ contract Gateway is
     }
 
     /// @notice Deposits tokens into the system
-    /// @notice Case 1: currency - native tokens will be transferd from nativeTokenWallet to receivers address
+    /// @notice Case 1: currency - currency tokens will be transferred from nativeTokenWallet to receivers address
     /// @notice Case 2: LockUnlock - token will be transfered from sender to nativeTokenWallet address
     /// on LockUnlock ERC20 address, even will be emited
     /// @notice Case 3: MintBurn - tokens will be minted and transfered to receivers account
@@ -166,7 +180,7 @@ contract Gateway is
         bytes calldata _signature,
         uint256 _bitmap,
         bytes calldata _data
-    ) external {
+    ) external whenNotPaused {
         bytes32 _hash = keccak256(_data);
         bool valid = validators.isBlsSignatureValid(_hash, _signature, _bitmap);
 
@@ -186,22 +200,22 @@ contract Gateway is
     }
 
     /// @notice Withdraws tokens from the system.
-    /// @notice Case 1: currency, native tokens will be transfered from senderto nativeTokenWallet
-    /// @notice Case 2: LockUnlock tokens will be transfered from nativeTokenWallet address
-    /// to receiver addres on LockUnlock ERC20, even will be emited
-    /// @notice Case 3: MintBurn tokens swill be removed from senders address and burnt
+    /// @notice Case 1: currency, currency tokens will be transferred from sender to nativeTokenWallet
+    /// @notice Case 2: LockUnlock tokens will be transferred from sender to nativeTokenWallet
+    /// @notice Case 3: MintBurn tokens will be removed from sender's address and burnt
     /// on MintBurn ERC20
     /// @param _destinationChainId The ID of the destination chain.
     /// @param _receivers The array of receivers and their withdrawal amounts.
-    /// @param _fee The fee for the withdrawal process.
-    /// @param _operationFee The operation fee for the withdrawal process.
-    /// @dev Ensures that the sum of withdrawal amounts matches the value sent.
+    /// @param _fee The fee for the withdrawal process, paid in the currency token.
+    /// @param _operationFee The operation fee for the withdrawal process, paid in the currency token.
+    /// @dev The chain has no usable native coin. The sender approves this contract for the
+    ///      currency total (fee + currency amounts + operation fee), which is pulled with transferFrom.
     function withdraw(
         uint8 _destinationChainId,
         ReceiverWithdraw[] calldata _receivers,
         uint256 _fee,
         uint256 _operationFee
-    ) external payable {
+    ) external whenNotPaused {
         if (_fee < minFee || _operationFee < minOperationFee) {
             revert InsufficientFee(
                 _fee < minFee ? minFee : minOperationFee,
@@ -230,17 +244,18 @@ contract Gateway is
             }
         }
 
-        uint256 expectedValue = amountSum + _operationFee;
-
-        if (msg.value != expectedValue) {
-            revert WrongValue(expectedValue, msg.value);
-        }
-
         address nativeTokenWalletAddress = nativeTokenPredicate
             .getNativeTokenWalletAddress();
+        IERC20 currency = IERC20(
+            INativeTokenWallet(nativeTokenWalletAddress).currencyToken()
+        );
 
-        _transferAmountTo(nativeTokenWalletAddress, amountSum);
-        _transferAmountTo(treasuryAddress, _operationFee);
+        currency.safeTransferFrom(
+            msg.sender,
+            nativeTokenWalletAddress,
+            amountSum
+        );
+        currency.safeTransferFrom(msg.sender, treasuryAddress, _operationFee);
 
         emit Withdraw(
             _destinationChainId,
@@ -308,6 +323,43 @@ contract Gateway is
         return nativeTokenPredicate.getTokenInfo(_tokenId).addr;
     }
 
+    /// @notice Address of the ERC20 token used as the chain currency.
+    /// @dev Stored in NativeTokenWallet, which holds and pays out the currency.
+    function currencyToken() external view returns (address) {
+        return
+            INativeTokenWallet(
+                nativeTokenPredicate.getNativeTokenWalletAddress()
+            ).currencyToken();
+    }
+
+    /// @notice Stops bridging through this Gateway (kill switch): `withdraw` and `deposit` revert.
+    /// @dev `fund` stays available. A signed batch that could not be deposited while paused
+    ///      can still be deposited after `unpause` if its TTL has not expired; once the TTL
+    ///      expires, the bridge treats the batch as failed and refunds its requests.
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    /// @notice Resumes bridging through this Gateway.
+    function unpause() external onlyOwner {
+        _unpause();
+    }
+
+    /// @notice Adds currency liquidity to the bridge. Allowed while paused.
+    /// @dev Pulls `_amount` of the currency token from the sender into NativeTokenWallet.
+    ///      The sender must approve this contract first. The oracle turns the
+    ///      `FundsDeposited` event into a hot wallet increment.
+    /// @param _amount Amount of the currency token to add.
+    function fund(uint256 _amount) external {
+        address nativeTokenWalletAddress = nativeTokenPredicate
+            .getNativeTokenWalletAddress();
+
+        IERC20(INativeTokenWallet(nativeTokenWalletAddress).currencyToken())
+            .safeTransferFrom(msg.sender, nativeTokenWalletAddress, _amount);
+
+        emit FundsDeposited(msg.sender, _amount);
+    }
+
     /// @notice Validates the BLS signature.
 
     function _validateSignature(
@@ -321,29 +373,8 @@ contract Gateway is
         if (!valid) revert InvalidSignature();
     }
 
-    /// @notice Transfers an operation fee to the treasuryAddress.
-    /// @param value The amount to be transferred.
-    /// @param _address The address that receives the funds.
-    /// @dev Reverts if the transfer fails.
-    function _transferAmountTo(address _address, uint256 value) internal {
-        (bool success, ) = _address.call{value: value}("");
-        // Revert the transaction if the transfer fails
-        if (!success) revert TransferFailed();
-    }
-
-    /// @notice Handles receiving Ether and transfers it to the native token wallet.
-    /// @dev Emits a `FundsDeposited` event upon receiving Ether.
-    receive() external payable {
-        address nativeTokenWalletAddress = nativeTokenPredicate
-            .getNativeTokenWalletAddress();
-
-        _transferAmountTo(nativeTokenWalletAddress, msg.value);
-
-        emit FundsDeposited(msg.sender, msg.value);
-    }
-
     function version() public pure returns (string memory) {
-        return "1.0.3";
+        return "1.1.0";
     }
 
     modifier onlyPredicate() {

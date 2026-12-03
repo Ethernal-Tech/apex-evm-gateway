@@ -38,4 +38,6 @@ interface INativeTokenWallet is IGatewayStructs {
     function getTokenInfo(
         uint16 tokenId
     ) external view returns (TokenInfo memory);
+
+    function currencyToken() external view returns (address);
 }

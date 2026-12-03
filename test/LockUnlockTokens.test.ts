@@ -73,11 +73,10 @@ describe("Transfering LockUnlock tokens", function () {
         nativeTokenWallet.target
       );
 
-      const value = { value: ethers.parseUnits("150", "wei") };
 
       await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50, value);
+        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50);
 
       expect(
         await myToken.balanceOf(receiverWithdrawNonCurrencyToken[0].receiver)
@@ -107,11 +106,10 @@ describe("Transfering LockUnlock tokens", function () {
 
       await myToken.connect(receiver).approve(nativeTokenWallet.target, 1000);
 
-      const value = { value: ethers.parseUnits("150", "wei") };
 
       const tx = await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50, value);
+        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50);
       const receipt = await tx.wait();
 
       const event = receipt.logs.find(

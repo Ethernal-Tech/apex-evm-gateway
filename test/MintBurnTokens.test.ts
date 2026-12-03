@@ -55,11 +55,10 @@ describe("Transfering MintBurn tokens", function () {
 
   describe("Withdraw/Burn of MintBurn tokens", function () {
     it("Should revert if tokenId is not valid (withdraw)", async () => {
-      const value = { value: ethers.parseUnits("200", "wei") };
       await expect(
         gateway
           .connect(receiver)
-          .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50, value)
+          .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50)
       )
         .to.be.revertedWithCustomError(gateway, "TokenNotRegistered")
         .withArgs(2);
@@ -121,10 +120,9 @@ describe("Transfering MintBurn tokens", function () {
         decodedAmount
       );
 
-      const value = { value: ethers.parseUnits("150", "wei") };
       await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50, value);
+        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50);
 
       expect(await myTokenERC20.balanceOf(decodedAddress)).to.equal(
         decodedAmount - BigInt(receiverWithdrawNonCurrencyToken[0].amount)
@@ -177,10 +175,9 @@ describe("Transfering MintBurn tokens", function () {
         decodedAmount
       );
 
-      const value = { value: ethers.parseUnits("150", "wei") };
       tx = await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50, value);
+        .withdraw(1, receiverWithdrawNonCurrencyToken, 100, 50);
       receipt = await tx.wait();
 
       event = receipt.logs.find(

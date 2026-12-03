@@ -26,6 +26,14 @@ describe("Register tokens tests", function () {
       ).to.be.revertedWithCustomError(gateway, "CurrencyTokenId");
     });
 
+    it("Should revert if register lock/unlock token with the currency token address", async () => {
+      await expect(
+        gateway
+          .connect(owner)
+          .registerToken(await gateway.currencyToken(), tokenId, "", "")
+      ).to.be.revertedWithCustomError(gateway, "CurrencyTokenAddress");
+    });
+
     it("Should revert when registering token with Id that was previously registered", async () => {
       expect(
         await gateway

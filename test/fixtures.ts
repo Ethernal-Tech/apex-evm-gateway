@@ -12,6 +12,7 @@ export async function deployGatewayFixtures() {
     validator3,
     validator4,
     validator5,
+    treasury,
   ] = await ethers.getSigners();
   const validators = [
     validator1,
@@ -64,9 +65,15 @@ export async function deployGatewayFixtures() {
     NativeTokenPredicate.interface.encodeFunctionData("initialize", []),
   );
 
+  const StablecoinMock = await ethers.getContractFactory("StablecoinMock");
+  const currencyToken = await StablecoinMock.deploy();
+  await currencyToken.waitForDeployment();
+
   const nativeTokenWalletProxy = await NativeTokenWalletProxy.deploy(
     nativeTokenWalletLogic.target,
-    NativeTokenWallet.interface.encodeFunctionData("initialize", []),
+    NativeTokenWallet.interface.encodeFunctionData("initialize", [
+      currencyToken.target,
+    ]),
   );
 
   const validatorsAddresses = [
@@ -146,6 +153,8 @@ export async function deployGatewayFixtures() {
   await nativeTokenWallet.setDependencies(nativeTokenPredicate.target);
 
   await validatorsc.setDependencies(gateway.target);
+
+  await gateway.setTreasuryAddress(treasury.address);
 
   const validatorsCardanoData = [
     {
@@ -231,25 +240,16 @@ export async function deployGatewayFixtures() {
     alwaysTrueBytecode,
   ]);
 
-  //funding
-  const nativeTokenWalletAddress = await nativeTokenWallet.getAddress();
-
-  await owner.sendTransaction({
-    to: nativeTokenWalletAddress,
-    value: ethers.parseUnits("1", "ether"),
-  });
-
-  const gatewayContractAddress = await gateway.getAddress();
-
-  await owner.sendTransaction({
-    to: gatewayContractAddress,
-    value: ethers.parseUnits("1", "ether"),
-  });
-
-  await owner.sendTransaction({
-    to: receiver.address,
-    value: ethers.parseUnits("1", "ether"),
-  });
+  // funding: the currency is an ERC20 token, so the wallet and the users hold
+  // currency tokens and approve the Gateway, which pulls fees and currency amounts
+  const currencyFunds = ethers.parseUnits("1000000", 6);
+  await currencyToken.mint(nativeTokenWallet.target, currencyFunds);
+  await currencyToken.mint(owner.address, currencyFunds);
+  await currencyToken.mint(receiver.address, currencyFunds);
+  await currencyToken.approve(gateway.target, ethers.MaxUint256);
+  await currencyToken
+    .connect(receiver)
+    .approve(gateway.target, ethers.MaxUint256);
 
   //data encoding
   const blockNumber = await ethers.provider.getBlockNumber();
@@ -296,8 +296,10 @@ export async function deployGatewayFixtures() {
     hre,
     owner,
     receiver,
+    treasury,
     validators,
     gateway,
+    currencyToken,
     myToken,
     nativeTokenPredicate,
     nativeTokenWallet,

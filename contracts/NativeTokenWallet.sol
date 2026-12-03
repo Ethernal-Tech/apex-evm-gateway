@@ -32,18 +32,26 @@ contract NativeTokenWallet is
     /// mapping tokenId to TokenInfo struct
     mapping(uint16 => TokenInfo) private tokenInfo;
 
+    /// @notice ERC20 token used as the chain currency (fees, currency transfers, relayer fee).
+    address public currencyToken;
+
     // When adding new variables use one slot from the gap (decrease the gap array size)
     // Double check when setting structs or arrays
-    uint256[50] private __gap;
+    uint256[49] private __gap;
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
     }
 
-    function initialize() public initializer {
+    /// @param _currencyToken ERC20 token used as the chain currency. The chain has no usable
+    ///        native coin, so currency payouts are token transfers from this wallet.
+    function initialize(address _currencyToken) public initializer {
         __Ownable_init(msg.sender);
         __UUPSUpgradeable_init();
+        if (!_isContract(_currencyToken))
+            revert NotContractAddress(_currencyToken);
+        currencyToken = _currencyToken;
     }
 
     function _authorizeUpgrade(
@@ -57,11 +65,12 @@ contract NativeTokenWallet is
     }
 
     /**
-     * @notice Deposits an amount of native tokens to a specific account.
+     * @notice Deposits an amount of tokens to a specific account.
      * @param _account The address of the account to deposit tokens to.
      * @param _amount The amount of tokens to deposit.
-     * @dev Can only be called by the predicate contract or the contract owner.
-     * Reverts if the transfer fails.
+     * @param _tokenId The token ID; ignored for the currency.
+     * @param isCurrencyToken True to pay out the currency token.
+     * @dev Can only be called by the predicate contract. Reverts if the transfer fails.
      */
     function deposit(
         address _account,
@@ -70,9 +79,7 @@ contract NativeTokenWallet is
         bool isCurrencyToken
     ) external onlyPredicate {
         if (isCurrencyToken) {
-            (bool success, ) = _account.call{value: _amount}("");
-            // Revert the transaction if the transfer fails
-            if (!success) revert TransferFailed();
+            IERC20(currencyToken).safeTransfer(_account, _amount);
             return;
         }
 
@@ -130,10 +137,8 @@ contract NativeTokenWallet is
         return tokenInfo[tokenId];
     }
 
-    receive() external payable {}
-
     function version() public pure returns (string memory) {
-        return "1.0.0";
+        return "1.1.0";
     }
 
     modifier onlyPredicate() {
