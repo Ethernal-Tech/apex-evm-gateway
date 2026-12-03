@@ -40,4 +40,10 @@ interface INativeTokenWallet is IGatewayStructs {
     ) external view returns (TokenInfo memory);
 
     function currencyToken() external view returns (address);
+
+    function isReceiverAllowed(
+        address receiver,
+        uint16 tokenId,
+        bool isCurrencyToken
+    ) external view returns (bool);
 }

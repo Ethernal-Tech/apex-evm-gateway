@@ -10,6 +10,7 @@ This branch holds the Gateway variant for Tempo, an EVM chain with no native coi
 - `withdraw` is not payable. The sender approves two contracts: the Gateway for the currency (fee + currency amounts + operation fee), which it pulls with `transferFrom`, and `NativeTokenWallet` for lock/unlock and mint/burn token amounts, as on other chains;
 - `fund(uint256)` replaces sending native coin to the Gateway;
 - the owner (bridge admin) can `pause` and `unpause` the Gateway; while paused, `withdraw` and `deposit` revert and `fund` keeps working.
+- `deposit` reverts with `ReceiverNotAllowed` if a receiver could not be credited: the zero address, the wallet itself, TIP-20 token addresses and other Tempo precompiles (any address whose code is `0xef`), a receiver or wallet that the token's TIP-403 policy blocks, an unregistered virtual address, or a receiver whose receive policy would hold the transfer at ReceivePolicyGuard. `Gateway.isReceiverAllowed(tokenId, receiver)` runs the same checks (and returns false while paused), so the oracles can refund such requests before they are batched.
 
 Tempo gets freshly deployed proxies. This branch is never used to upgrade proxies on other chains, which stay on `feat/skyline`.
 

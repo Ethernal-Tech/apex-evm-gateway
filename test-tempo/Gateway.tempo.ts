@@ -306,4 +306,148 @@ describe("Gateway on a Tempo node", function () {
 
     expect(await gateway.paused()).to.equal(false);
   });
+
+  describe("Receiver checks with real TIP-403 policies", function () {
+    const TIP20_FACTORY = "0x20Fc000000000000000000000000000000000000";
+    const TIP403_REGISTRY = "0x403c000000000000000000000000000000000000";
+    const BLACKLIST = 1;
+    const POLICY_TOKEN_ID = 3;
+
+    let token: any;
+    let registry: any;
+    let policyId: bigint;
+    let blocked: string;
+    let holdingReceiver: any;
+
+    before(async function () {
+      [, , , holdingReceiver] = await ethers.getSigners();
+      blocked = ethers.Wallet.createRandom().address;
+
+      // A TIP-20 of our own, so its transfer policy can be changed
+      const factory = new ethers.Contract(
+        TIP20_FACTORY,
+        [
+          "function createToken(string name, string symbol, string currency, address quoteToken, address admin, bytes32 salt) returns (address)",
+        ],
+        owner
+      );
+      const salt = ethers.hexlify(ethers.randomBytes(32));
+      const args = ["Bridge Test USD", "BTUSD", "USD", PATH_USD, owner.address, salt];
+      const tokenAddress = await factory.createToken.staticCall(...args);
+      await send(factory.createToken(...args));
+
+      token = new ethers.Contract(
+        tokenAddress,
+        [
+          "function grantRole(bytes32 role, address account)",
+          "function mint(address to, uint256 amount)",
+          "function changeTransferPolicyId(uint64 newPolicyId)",
+          "function balanceOf(address account) view returns (uint256)",
+        ],
+        owner
+      );
+      await send(token.grantRole(ethers.id("ISSUER_ROLE"), owner.address));
+      await send(token.mint(nativeTokenWallet.target, 1_000_000n));
+
+      registry = new ethers.Contract(
+        TIP403_REGISTRY,
+        [
+          "function createPolicy(address admin, uint8 policyType) returns (uint64)",
+          "function modifyPolicyBlacklist(uint64 policyId, address account, bool restricted)",
+          "function setReceivePolicy(uint64 senderPolicyId, uint64 tokenFilterId, address recoveryAuthority)",
+        ],
+        owner
+      );
+      policyId = await registry.createPolicy.staticCall(owner.address, BLACKLIST);
+      await send(registry.createPolicy(owner.address, BLACKLIST));
+      await send(registry.modifyPolicyBlacklist(policyId, blocked, true));
+      await send(token.changeTransferPolicyId(policyId));
+
+      await send(
+        gateway.registerToken(tokenAddress, POLICY_TOKEN_ID, "Bridge Test USD", "BTUSD")
+      );
+
+      // Rejects every sender: transfers to this account would be held at ReceivePolicyGuard
+      await send(
+        registry.connect(holdingReceiver).setReceivePolicy(0, 1, ethers.ZeroAddress)
+      );
+    });
+
+    it("Should allow a receiver that the policy does not block", async () => {
+      expect(await gateway.isReceiverAllowed(POLICY_TOKEN_ID, user.address)).to.equal(
+        true
+      );
+    });
+
+    it("Should reject a blacklisted receiver and revert a deposit to it", async () => {
+      expect(await gateway.isReceiverAllowed(POLICY_TOKEN_ID, blocked)).to.equal(false);
+
+      const data = await depositData(0n, [
+        [user.address, 10n, POLICY_TOKEN_ID],
+        [blocked, 10n, POLICY_TOKEN_ID],
+      ]);
+      await expect(gateway.deposit(SIGNATURE, SIGNATURE, data))
+        .to.be.revertedWithCustomError(nativeTokenWallet, "ReceiverNotAllowed")
+        .withArgs(blocked, POLICY_TOKEN_ID);
+    });
+
+    it("Should reject a receiver whose receive policy would hold the transfer", async () => {
+      expect(
+        await gateway.isReceiverAllowed(POLICY_TOKEN_ID, holdingReceiver.address)
+      ).to.equal(false);
+      expect(
+        await gateway.isReceiverAllowed(CURRENCY_TOKEN_ID, holdingReceiver.address)
+      ).to.equal(false);
+
+      const data = await depositData(0n, [
+        [holdingReceiver.address, 10n, CURRENCY_TOKEN_ID],
+      ]);
+      await expect(gateway.deposit(SIGNATURE, SIGNATURE, data))
+        .to.be.revertedWithCustomError(nativeTokenWallet, "ReceiverNotAllowed")
+        .withArgs(holdingReceiver.address, CURRENCY_TOKEN_ID);
+    });
+
+    it("Should reject Tempo protocol addresses", async () => {
+      for (const address of [
+        "0xB10C000000000000000000000000000000000000", // ReceivePolicyGuard
+        "0xfeEC000000000000000000000000000000000000", // FeeManager
+        "0xDEc0000000000000000000000000000000000000", // Stablecoin DEX
+        "0x4d50500000000000000000000000000000000000", // TIP20ChannelReserve
+        "0x403c000000000000000000000000000000000000", // TIP-403 registry
+        "0xfDC0000000000000000000000000000000000000", // address registry
+        "0x4E4F4E4345000000000000000000000000000000", // nonce precompile
+        "0xAAAAAAAA00000000000000000000000000000000", // account keychain
+        "0x20Fc000000000000000000000000000000000000", // TIP-20 factory
+        PATH_USD,
+        nativeTokenWallet.target,
+      ]) {
+        expect(
+          await gateway.isReceiverAllowed(CURRENCY_TOKEN_ID, address),
+          address
+        ).to.equal(false);
+      }
+    });
+
+    it("Should reject every receiver while the policy blocks the wallet", async () => {
+      await send(registry.modifyPolicyBlacklist(policyId, nativeTokenWallet.target, true));
+      try {
+        expect(
+          await gateway.isReceiverAllowed(POLICY_TOKEN_ID, user.address)
+        ).to.equal(false);
+      } finally {
+        await send(
+          registry.modifyPolicyBlacklist(policyId, nativeTokenWallet.target, false)
+        );
+      }
+    });
+
+    it("Should pay an allowed receiver", async () => {
+      const receiver = ethers.Wallet.createRandom().address;
+      const data = await depositData(0n, [[receiver, 10n, POLICY_TOKEN_ID]]);
+
+      await send(gateway.deposit(SIGNATURE, SIGNATURE, data));
+
+      expect(await token.balanceOf(receiver)).to.equal(10n);
+    });
+  });
 });

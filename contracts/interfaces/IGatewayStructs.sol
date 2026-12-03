@@ -98,4 +98,5 @@ interface IGatewayStructs {
     error WrongValidatorsSetValue();
     error CurrencyTokenId();
     error CurrencyTokenAddress();
+    error ReceiverNotAllowed(address receiver, uint16 tokenId);
 }

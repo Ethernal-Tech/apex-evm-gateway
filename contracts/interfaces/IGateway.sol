@@ -25,6 +25,11 @@ interface IGateway is IGatewayStructs {
 
     function currencyToken() external view returns (address);
 
+    function isReceiverAllowed(
+        uint16 tokenId,
+        address receiver
+    ) external view returns (bool);
+
     function updateValidatorsChainData(
         bytes calldata _signature,
         uint256 _bitmap,

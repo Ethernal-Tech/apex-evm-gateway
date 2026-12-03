@@ -323,6 +323,27 @@ contract Gateway is
         return nativeTokenPredicate.getTokenInfo(_tokenId).addr;
     }
 
+    /// @notice Reports whether `_receiver` may receive `_tokenId` through this Gateway now.
+    /// @dev False while paused, and whenever `deposit` would revert with `ReceiverNotAllowed`
+    ///      (see `NativeTokenWallet.isReceiverAllowed`). It checks the receiver, not the amount.
+    ///      The bridge oracles call it before accepting a request to this chain and refund the
+    ///      request when it returns false.
+    /// @param _tokenId The token ID; the currency token ID checks the currency.
+    /// @param _receiver The receiver to check.
+    function isReceiverAllowed(
+        uint16 _tokenId,
+        address _receiver
+    ) external view returns (bool) {
+        if (paused()) {
+            return false;
+        }
+
+        return
+            INativeTokenWallet(
+                nativeTokenPredicate.getNativeTokenWalletAddress()
+            ).isReceiverAllowed(_receiver, _tokenId, _tokenId == currencyTokenId);
+    }
+
     /// @notice Address of the ERC20 token used as the chain currency.
     /// @dev Stored in NativeTokenWallet, which holds and pays out the currency.
     function currencyToken() external view returns (address) {
