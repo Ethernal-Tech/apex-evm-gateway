@@ -251,6 +251,8 @@ export async function deployGatewayFixtures() {
     .connect(receiver)
     .approve(gateway.target, ethers.MaxUint256);
 
+  const gatewayContractAddress = await gateway.getAddress();
+
   //data encoding
   const blockNumber = await ethers.provider.getBlockNumber();
   const abiCoder = new ethers.AbiCoder();

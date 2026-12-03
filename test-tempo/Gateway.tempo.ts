@@ -60,9 +60,22 @@ describe("Gateway on a Tempo node", function () {
   ) {
     batchId++;
     const blockNumber = await ethers.provider.getBlockNumber();
+    const chainId = (await ethers.provider.getNetwork()).chainId;
+    // the batch is bound to this chain and this Gateway
     return new ethers.AbiCoder().encode(
-      ["tuple(uint64, uint64, uint256, tuple(address, uint256, uint16)[])"],
-      [[batchId, blockNumber + 1000, feeAmount, receivers]]
+      [
+        "tuple(uint64, uint64, uint256, tuple(address, uint256, uint16)[], uint256, address)",
+      ],
+      [
+        [
+          batchId,
+          blockNumber + 1000,
+          feeAmount,
+          receivers,
+          chainId,
+          gateway.target,
+        ],
+      ]
     );
   }
 
