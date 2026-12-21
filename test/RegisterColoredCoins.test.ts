@@ -2,7 +2,7 @@ import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
 import { anyValue } from "@nomicfoundation/hardhat-chai-matchers/withArgs";
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import { deployGatewayFixtures } from "./fixtures";
+import { deployGatewayFixtures, TOKEN_DECIMALS } from "./fixtures";
 
 describe("Register tokens tests", function () {
   describe("Register LockUnlock tokens", function () {
@@ -160,6 +160,8 @@ describe("Register tokens tests", function () {
 
       expect(await newToken.name()).to.equal("New Test Token");
       expect(await newToken.symbol()).to.equal("NTTK");
+      // the decimals of the MyToken implementation the factory was set up with
+      expect(await newToken.decimals()).to.equal(TOKEN_DECIMALS);
     });
   });
 

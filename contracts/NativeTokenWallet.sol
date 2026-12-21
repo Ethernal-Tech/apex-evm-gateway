@@ -120,10 +120,14 @@ contract NativeTokenWallet is
     /// @dev Checks the receiver only, not the amount: a deposit can still fail for other
     ///      reasons, such as a too low wallet balance or the token's supply cap.
     ///      False for the zero address, this wallet, TIP-20 token addresses, Tempo protocol
-    ///      addresses and unregistered tokens. For TIP-20 tokens also false if the token's
-    ///      TIP-403 policy rejects the receiver (or this wallet as sender), if the receiver is
-    ///      an unregistered virtual address, or if the receiver's receive policy would hold
+    ///      addresses, unregistered virtual addresses and unregistered tokens. For tokens that
+    ///      are not TIP-20 (such as tokens created by TokenFactory) also false for any virtual
+    ///      address, since only TIP-20 transfers and mints forward to the master address.
+    ///      For TIP-20 tokens also false if the token's TIP-403 policy rejects the receiver
+    ///      (or this wallet as sender), or if the receiver's receive policy would hold
     ///      the transfer at ReceivePolicyGuard instead of crediting the receiver.
+    ///      For every token also false if the TIP-20 currency's policy rejects this wallet
+    ///      as sender, since every batch pays the relayer fee in the currency from this wallet.
     /// @param _receiver The receiver to check.
     /// @param _tokenId The token ID; ignored for the currency.
     /// @param _isCurrencyToken True to check the currency token.
@@ -134,6 +138,10 @@ contract NativeTokenWallet is
     ) external view returns (bool) {
         if (_isCurrencyToken) {
             return _canReceive(_receiver, currencyToken, false);
+        }
+
+        if (!_canSendCurrency()) {
+            return false;
         }
 
         TokenInfo storage _token = tokenInfo[_tokenId];
@@ -158,13 +166,7 @@ contract NativeTokenWallet is
             return false;
         }
 
-        // Transfer policies and receive policies exist only for TIP-20 tokens
-        if (!_isTIP20(_token)) {
-            return true;
-        }
-
-        // Policies apply to the master of a virtual address; an unregistered virtual
-        // address makes every transfer to it revert
+        // An unregistered virtual address makes every transfer to it revert
         (bool resolved, bytes memory result) = ADDRESS_REGISTRY.staticcall(
             abi.encodeCall(IAddressRegistry.resolveRecipient, (_receiver))
         );
@@ -173,6 +175,13 @@ contract NativeTokenWallet is
         }
         address effective = abi.decode(result, (address));
 
+        // Other tokens sent to a virtual address stay there instead of reaching its master,
+        // and transfer and receive policies exist only for TIP-20 tokens
+        if (!_isTIP20(_token)) {
+            return effective == _receiver;
+        }
+
+        // Policies apply to the master of a virtual address
         ITIP403Registry registry = ITIP403Registry(TIP403_REGISTRY);
         uint64 policyId = ITIP20(_token).transferPolicyId();
 
@@ -196,6 +205,21 @@ contract NativeTokenWallet is
         );
 
         return authorized;
+    }
+
+    /// @dev Whether the currency's TIP-403 policy lets this wallet send it, as the relayer fee
+    ///      payout of a batch does. A currency that is not TIP-20 has no policy.
+    function _canSendCurrency() internal view returns (bool) {
+        address _currency = currencyToken;
+        if (!_isTIP20(_currency)) {
+            return true;
+        }
+
+        return
+            ITIP403Registry(TIP403_REGISTRY).isAuthorizedSender(
+                ITIP20(_currency).transferPolicyId(),
+                address(this)
+            );
     }
 
     function _isTIP20(address _account) internal pure returns (bool) {

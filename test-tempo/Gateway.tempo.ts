@@ -18,6 +18,9 @@ const ALPHA_USD = ethers.getAddress("0x20c0000000000000000000000000000000000001"
 
 const CURRENCY_TOKEN_ID = 1;
 const LOCK_UNLOCK_TOKEN_ID = 2;
+const MINT_BURN_TOKEN_ID = 4;
+// Tempo amounts have 6 decimals in the bridge, so TokenFactory tokens do too
+const TOKEN_DECIMALS = 6;
 const DESTINATION_CHAIN_ID = 1;
 const SIGNATURE =
   "0x7465737400000000000000000000000000000000000000000000000000000000";
@@ -32,6 +35,7 @@ describe("Gateway on a Tempo node", function () {
   let nativeTokenWallet: any;
   let currency: any;
   let lockUnlockToken: any;
+  let mintBurnToken: any;
   let batchId = 0;
 
   async function deployProxy(name: string, initArgs: any[]) {
@@ -107,7 +111,7 @@ describe("Gateway on a Tempo node", function () {
     await validators.waitForDeployment();
 
     const MyToken = await ethers.getContractFactory("MyToken");
-    const myTokenLogic = await MyToken.deploy();
+    const myTokenLogic = await MyToken.deploy(TOKEN_DECIMALS);
     await myTokenLogic.waitForDeployment();
 
     nativeTokenWallet = await deployProxy("NativeTokenWallet", [PATH_USD]);
@@ -136,6 +140,13 @@ describe("Gateway on a Tempo node", function () {
     await send(gateway.setTreasuryAddress(treasury));
     await send(
       gateway.registerToken(ALPHA_USD, LOCK_UNLOCK_TOKEN_ID, "AlphaUSD", "AUSD")
+    );
+    await send(
+      gateway.registerToken(ethers.ZeroAddress, MINT_BURN_TOKEN_ID, "Tempo AP3X", "tAP3X")
+    );
+    mintBurnToken = await ethers.getContractAt(
+      "MyToken",
+      await gateway.getTokenAddress(MINT_BURN_TOKEN_ID)
     );
 
     // Bridge liquidity in the wallet, and approvals for the user's withdrawals
@@ -251,6 +262,28 @@ describe("Gateway on a Tempo node", function () {
       walletTokenBefore - 200n
     );
     console.log(`      deposit gas used: ${receipt.gasUsed}`);
+  });
+
+  it("TokenFactory token should be minted on deposit and burned on withdraw", async () => {
+    expect(await mintBurnToken.decimals()).to.equal(BigInt(TOKEN_DECIMALS));
+
+    const data = await depositData(0n, [[user.address, 2_000_000n, MINT_BURN_TOKEN_ID]]);
+    await send(gateway.deposit(SIGNATURE, SIGNATURE, data));
+    expect(await mintBurnToken.balanceOf(user.address)).to.equal(2_000_000n);
+
+    // burned by the wallet, which owns the token, so the user approves only the currency
+    await send(
+      gateway
+        .connect(user)
+        .withdraw(
+          DESTINATION_CHAIN_ID,
+          [{ receiver: user.address, amount: 1_500_000n, tokenId: MINT_BURN_TOKEN_ID }],
+          100n,
+          50n
+        )
+    );
+    expect(await mintBurnToken.balanceOf(user.address)).to.equal(500_000n);
+    expect(await mintBurnToken.totalSupply()).to.equal(500_000n);
   });
 
   it("Fund should pull the currency into the wallet", async () => {

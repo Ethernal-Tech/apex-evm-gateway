@@ -3,9 +3,9 @@ import { expect } from "chai";
 import { ethers } from "hardhat";
 import { deployGatewayFixtures, impersonateAsContractAndMintFunds } from "./fixtures";
 
-// Tempo precompiles are replaced by mocks placed at their addresses with hardhat_setCode.
+// Tempo precompiles are replaced by mocks placed at their addresses with hardhat_setCode;
+// the fixture already places the address registry mock.
 const TIP403_REGISTRY = "0x403c000000000000000000000000000000000000";
-const ADDRESS_REGISTRY = "0xfDC0000000000000000000000000000000000000";
 const PROTOCOL_ADDRESSES = [
   "0xB10C000000000000000000000000000000000000", // ReceivePolicyGuard
   "0xfeEC000000000000000000000000000000000000", // FeeManager
@@ -15,12 +15,15 @@ const PROTOCOL_ADDRESSES = [
 // TIP-20 token addresses: 12-byte prefix 0x20c000000000000000000000
 const LOCK_UNLOCK_TIP20 = ethers.getAddress("0x20c0000000000000000000000000000000000042");
 const MINTED_TIP20 = ethers.getAddress("0x20c0000000000000000000000000000000000043");
+const CURRENCY_TIP20 = ethers.getAddress("0x20c0000000000000000000000000000000000044");
 
 const CURRENCY_ID = 1;
 const LOCK_UNLOCK_ID = 5;
 const MINTED_ID = 6;
+const FACTORY_TOKEN_ID = 8;
 const UNREGISTERED_ID = 9;
 const POLICY_ID = 7;
+const CURRENCY_POLICY_ID = 11;
 const SIG = "0x7465737400000000000000000000000000000000000000000000000000000000";
 
 describe("Receiver checks", function () {
@@ -38,7 +41,6 @@ describe("Receiver checks", function () {
     }
 
     const registry: any = await placeMock("TIP403RegistryMock", TIP403_REGISTRY);
-    const addressRegistry: any = await placeMock("AddressRegistryMock", ADDRESS_REGISTRY);
     const lockUnlockToken: any = await placeMock("TIP20Mock", LOCK_UNLOCK_TIP20);
     const mintedToken: any = await placeMock("TIP20Mock", MINTED_TIP20);
     await lockUnlockToken.setTransferPolicyId(POLICY_ID);
@@ -56,7 +58,41 @@ describe("Receiver checks", function () {
       .connect(predicate)
       .setTokenInfo(MINTED_ID, MINTED_TIP20, false);
 
-    return { ...fixture, registry, addressRegistry, lockUnlockToken, mintedToken };
+    // ERC20 created by TokenFactory and minted by the wallet (not TIP-20)
+    await gateway.registerToken(ethers.ZeroAddress, FACTORY_TOKEN_ID, "Factory", "FCT");
+    const factoryToken: any = await ethers.getContractAt(
+      "MyToken",
+      await gateway.getTokenAddress(FACTORY_TOKEN_ID)
+    );
+
+    const currencyTip20: any = await placeMock("TIP20Mock", CURRENCY_TIP20);
+    await currencyTip20.setTransferPolicyId(CURRENCY_POLICY_ID);
+
+    return { ...fixture, hre, registry, lockUnlockToken, mintedToken, factoryToken };
+  }
+
+  // The fixture currency is a plain ERC20; this points the wallet's currencyToken at a
+  // TIP-20 mock with its own policy, as on Tempo
+  async function useTip20Currency() {
+    const { hre } = await loadFixture(deployWithTempoMocks);
+    const current = ethers.zeroPadValue(
+      (await nativeTokenWallet.currencyToken()).toLowerCase(),
+      32
+    );
+
+    for (let slot = 0; slot < 16; slot++) {
+      if ((await ethers.provider.getStorage(nativeTokenWallet.target, slot)) === current) {
+        await hre.network.provider.send("hardhat_setStorageAt", [
+          nativeTokenWallet.target,
+          ethers.toQuantity(slot),
+          ethers.zeroPadValue(CURRENCY_TIP20, 32),
+        ]);
+        expect(await nativeTokenWallet.currencyToken()).to.equal(CURRENCY_TIP20);
+        return;
+      }
+    }
+
+    throw new Error("currencyToken slot not found");
   }
 
   async function depositData(receivers: [string, bigint, number][]) {
@@ -79,6 +115,7 @@ describe("Receiver checks", function () {
   let addressRegistry: any;
   let lockUnlockToken: any;
   let mintedToken: any;
+  let factoryToken: any;
   let receiver: any;
   let owner: any;
 
@@ -90,6 +127,7 @@ describe("Receiver checks", function () {
     addressRegistry = fixture.addressRegistry;
     lockUnlockToken = fixture.lockUnlockToken;
     mintedToken = fixture.mintedToken;
+    factoryToken = fixture.factoryToken;
     receiver = fixture.receiver;
     owner = fixture.owner;
   });
@@ -196,6 +234,28 @@ describe("Receiver checks", function () {
       expect(await allowed(MINTED_ID, receiver.address)).to.equal(true);
     });
 
+    it("Should reject every token when the TIP-20 currency's policy blocks the wallet as sender", async () => {
+      await useTip20Currency();
+      expect(await allowed(FACTORY_TOKEN_ID, receiver.address)).to.equal(true);
+
+      await registry.setBlockedSender(CURRENCY_POLICY_ID, nativeTokenWallet.target, true);
+
+      // the relayer fee of every batch is paid in the currency from the wallet
+      expect(await allowed(CURRENCY_ID, receiver.address)).to.equal(false);
+      expect(await allowed(LOCK_UNLOCK_ID, receiver.address)).to.equal(false);
+      expect(await allowed(MINTED_ID, receiver.address)).to.equal(false);
+      expect(await allowed(FACTORY_TOKEN_ID, receiver.address)).to.equal(false);
+    });
+
+    it("Should not reject other tokens for the TIP-20 currency's receiver checks", async () => {
+      await useTip20Currency();
+      await registry.setBlockedRecipient(CURRENCY_POLICY_ID, receiver.address, true);
+
+      expect(await allowed(CURRENCY_ID, receiver.address)).to.equal(false);
+      expect(await allowed(FACTORY_TOKEN_ID, receiver.address)).to.equal(true);
+      expect(await allowed(LOCK_UNLOCK_ID, receiver.address)).to.equal(true);
+    });
+
     it("Should not apply policy checks to a currency that is not a TIP-20", async () => {
       // the fixture currency is a plain ERC20 at a non-TIP-20 address
       await registry.setBlockedRecipient(0, receiver.address, true);
@@ -220,6 +280,17 @@ describe("Receiver checks", function () {
       await addressRegistry.setUnregisteredVirtual(virtualAddress, true);
 
       expect(await allowed(LOCK_UNLOCK_ID, virtualAddress)).to.equal(false);
+      expect(await allowed(FACTORY_TOKEN_ID, virtualAddress)).to.equal(false);
+    });
+
+    it("Should reject a registered virtual address for tokens that are not TIP-20", async () => {
+      // the master would never get them: only TIP-20 tokens forward from a virtual address
+      await addressRegistry.setMaster(virtualAddress, receiver.address);
+
+      expect(await allowed(FACTORY_TOKEN_ID, virtualAddress)).to.equal(false);
+      // the fixture currency is a plain ERC20 at a non-TIP-20 address
+      expect(await allowed(CURRENCY_ID, virtualAddress)).to.equal(false);
+      expect(await allowed(FACTORY_TOKEN_ID, receiver.address)).to.equal(true);
     });
   });
 
@@ -238,6 +309,24 @@ describe("Receiver checks", function () {
       await gateway.deposit(SIG, SIG, data);
 
       expect(await mintedToken.balanceOf(receiver.address)).to.equal(100n);
+    });
+
+    it("Should mint a TokenFactory token to a normal receiver", async () => {
+      const data = await depositData([[receiver.address, 100n, FACTORY_TOKEN_ID]]);
+
+      await gateway.deposit(SIG, SIG, data);
+
+      expect(await factoryToken.balanceOf(receiver.address)).to.equal(100n);
+    });
+
+    it("Should revert when minting a TokenFactory token to a virtual address", async () => {
+      const virtualAddress = "0x5D2720A4FdfdFdfdFDFdFDFdFdfd0000000000A1";
+      await addressRegistry.setMaster(virtualAddress, receiver.address);
+      const data = await depositData([[virtualAddress, 100n, FACTORY_TOKEN_ID]]);
+
+      await expect(gateway.deposit(SIG, SIG, data))
+        .to.be.revertedWithCustomError(nativeTokenWallet, "ReceiverNotAllowed")
+        .withArgs(virtualAddress, FACTORY_TOKEN_ID);
     });
 
     it("Should revert the whole batch if one receiver is not allowed", async () => {

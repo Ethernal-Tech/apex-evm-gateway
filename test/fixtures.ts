@@ -2,6 +2,11 @@ import { ethers } from "hardhat";
 import { BigNumberish } from "ethers";
 import { alwaysTrueBytecode } from "./constants";
 
+/// Decimals of the tokens created by TokenFactory, as on Tempo.
+export const TOKEN_DECIMALS = 6;
+
+export const ADDRESS_REGISTRY = "0xfDC0000000000000000000000000000000000000";
+
 export async function deployGatewayFixtures() {
   // Contracts are deployed using the first signer/account by default
   const [
@@ -41,7 +46,7 @@ export async function deployGatewayFixtures() {
   const gatewayLogic = await Gateway.deploy();
 
   const MyToken = await ethers.getContractFactory("MyToken");
-  const myTokenLogic = await MyToken.deploy();
+  const myTokenLogic = await MyToken.deploy(TOKEN_DECIMALS);
   await myTokenLogic.waitForDeployment();
 
   const TokenFactory = await ethers.getContractFactory("TokenFactory");
@@ -240,6 +245,16 @@ export async function deployGatewayFixtures() {
     alwaysTrueBytecode,
   ]);
 
+  // NativeTokenWallet resolves every receiver through the Tempo address registry
+  const AddressRegistryMock = await ethers.getContractFactory("AddressRegistryMock");
+  const addressRegistryLogic = await AddressRegistryMock.deploy();
+  await addressRegistryLogic.waitForDeployment();
+  await hre.network.provider.send("hardhat_setCode", [
+    ADDRESS_REGISTRY,
+    await ethers.provider.getCode(addressRegistryLogic.target),
+  ]);
+  const addressRegistry = AddressRegistryMock.attach(ADDRESS_REGISTRY);
+
   // funding: the currency is an ERC20 token, so the wallet and the users hold
   // currency tokens and approve the Gateway, which pulls fees and currency amounts
   const currencyFunds = ethers.parseUnits("1000000", 6);
@@ -300,6 +315,7 @@ export async function deployGatewayFixtures() {
     receiver,
     treasury,
     validators,
+    addressRegistry,
     gateway,
     currencyToken,
     myToken,

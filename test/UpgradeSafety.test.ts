@@ -24,4 +24,14 @@ describe("Upgrade safety", function () {
       });
     });
   }
+
+  // TokenFactory puts MyToken behind transparent proxies; its decimals are an immutable
+  // of the implementation, allowed by its natspec annotation
+  it("MyToken implementation is upgrade safe", async () => {
+    const Factory = await ethers.getContractFactory("MyToken");
+    await upgrades.validateImplementation(Factory, {
+      kind: "transparent",
+      constructorArgs: [6],
+    });
+  });
 });

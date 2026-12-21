@@ -10,9 +10,20 @@ import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
  * @dev Mintable & Burnable ERC20 Token (UUPS compatible)
  */
 contract MyToken is Initializable, ERC20Upgradeable, OwnableUpgradeable {
+    /// @dev Lives in the implementation's code, so every proxy of one implementation has the
+    ///      same decimals. Each chain deploys its own implementation with the decimals the
+    ///      bridge uses for that chain (6 on Tempo).
+    /// @custom:oz-upgrades-unsafe-allow state-variable-immutable
+    uint8 private immutable _decimals;
+
     /// @custom:oz-upgrades-unsafe-allow constructor
-    constructor() {
+    constructor(uint8 decimals_) {
+        _decimals = decimals_;
         _disableInitializers();
+    }
+
+    function decimals() public view override returns (uint8) {
+        return _decimals;
     }
 
     function initialize(
@@ -35,6 +46,6 @@ contract MyToken is Initializable, ERC20Upgradeable, OwnableUpgradeable {
     }
 
     function version() public pure returns (string memory) {
-        return "1.0.0";
+        return "1.1.0";
     }
 }
