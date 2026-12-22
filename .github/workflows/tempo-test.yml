@@ -1,0 +1,44 @@
+---
+name: Tempo Tests
+on: # yamllint disable-line rule:truthy
+  workflow_call:
+
+jobs:
+  tempo_test:
+    name: Run Tests on a Local Tempo Node
+    runs-on: ubuntu-latest
+    env:
+      # Pinned by digest; bump together with Tempo network upgrades
+      TEMPO_LOCALNET_IMAGE: ghcr.io/tempoxyz/tempo-localnet:1.19.0@sha256:cbcfc18063d1031d4e0344177d6869f647f748c2eaea165f925ea1c798cac491
+      TEMPO_LOCAL_RPC_URL: http://127.0.0.1:8545
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4.1.1
+      - name: Start local Tempo node
+        run: |
+          docker run -d --name tempo-localnet -p 127.0.0.1:8545:8545 \
+            "$TEMPO_LOCALNET_IMAGE" --block-time 500ms
+          for _ in $(seq 1 120); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' tempo-localnet)
+            if [ "$status" = "healthy" ]; then exit 0; fi
+            if [ "$(docker inspect --format '{{.State.Running}}' tempo-localnet)" != "true" ]; then
+              docker logs tempo-localnet
+              exit 1
+            fi
+            sleep 1
+          done
+          docker logs tempo-localnet
+          exit 1
+      - name: Install node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - name: Install packages
+        run: npm install
+      - name: Run Tests
+        run: npx hardhat test --network tempoLocal test-tempo/*.ts test/BLSVerifier.test.ts
+        env:
+          REPORT_GAS: "true"
+      - name: Stop local Tempo node
+        if: always()
+        run: docker rm -f tempo-localnet

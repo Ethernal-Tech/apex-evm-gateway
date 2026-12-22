@@ -61,6 +61,42 @@ describe("Gateway Contract", function () {
     expect(depositEvent?.args?.data).to.equal(dataCurrencyToken);
   });
 
+  it("Deposit should pay receivers and the relayer fee in the currency token", async () => {
+    const nativeTokenWalletAddress = await nativeTokenWallet.getAddress();
+    const walletBefore = await currencyToken.balanceOf(nativeTokenWalletAddress);
+    const receiverBefore = await currencyToken.balanceOf(receiver.address);
+    const relayerBefore = await currencyToken.balanceOf(owner.address);
+
+    // dataCurrencyToken pays 1000 to the receiver and a relayer fee of 1
+    await gateway.deposit(
+      "0x7465737400000000000000000000000000000000000000000000000000000000",
+      "0x7465737400000000000000000000000000000000000000000000000000000000",
+      dataCurrencyToken
+    );
+
+    expect(await currencyToken.balanceOf(receiver.address)).to.equal(
+      receiverBefore + 1000n
+    );
+    expect(await currencyToken.balanceOf(owner.address)).to.equal(
+      relayerBefore + 1n
+    );
+    expect(await currencyToken.balanceOf(nativeTokenWalletAddress)).to.equal(
+      walletBefore - 1001n
+    );
+  });
+
+  it("Deposit should revert if the currency token is paused", async () => {
+    await currencyToken.pause();
+
+    await expect(
+      gateway.deposit(
+        "0x7465737400000000000000000000000000000000000000000000000000000000",
+        "0x7465737400000000000000000000000000000000000000000000000000000000",
+        dataCurrencyToken
+      )
+    ).to.be.revertedWithCustomError(currencyToken, "EnforcedPause");
+  });
+
   it("Withdraw sucess", async () => {
     const nativeTokenWalletAddress = await nativeTokenWallet.getAddress();
     const treasuryAddress = await gateway.treasuryAddress();
@@ -71,26 +107,25 @@ describe("Gateway Contract", function () {
       dataCurrencyToken
     );
 
-    const nativeTokenWalletBefore = await ethers.provider.getBalance(
+    const nativeTokenWalletBefore = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
-    const treasuryAddressBefore = await ethers.provider.getBalance(
+    const treasuryAddressBefore = await currencyToken.balanceOf(
       treasuryAddress
     );
 
-    const value = { value: ethers.parseUnits("250", "wei") };
     const withdrawTx = await gateway
       .connect(receiver)
-      .withdraw(1, receiverWithdrawCurrencyToken, 100, 50, value);
+      .withdraw(1, receiverWithdrawCurrencyToken, 100, 50);
     const withdrawReceipt = await withdrawTx.wait();
     const withdrawEvent = withdrawReceipt.logs.find(
       (log: any) => log.fragment && log.fragment.name === "Withdraw"
     );
 
-    const nativeTokenWalletAfter = await ethers.provider.getBalance(
+    const nativeTokenWalletAfter = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
-    const treasuryAddressAfter = await ethers.provider.getBalance(
+    const treasuryAddressAfter = await currencyToken.balanceOf(
       treasuryAddress
     );
 
@@ -112,20 +147,42 @@ describe("Gateway Contract", function () {
     expect(withdrawEvent?.args?.value).to.equal(200);
   });
 
-  it("Withdraw should fail if not enough value is submitted", async () => {
+  it("Withdraw should fail if the currency allowance is too low", async () => {
     await gateway.deposit(
       "0x7465737400000000000000000000000000000000000000000000000000000000",
       "0x7465737400000000000000000000000000000000000000000000000000000000",
       dataCurrencyToken
     );
 
-    const value = { value: ethers.parseUnits("1", "wei") };
+    // withdraw pulls fee + currency amount (200) and the operation fee (50)
+    await currencyToken.connect(receiver).approve(gateway.target, 249);
 
     await expect(
       gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50, value)
-    ).to.to.be.revertedWithCustomError(gateway, "WrongValue");
+        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50)
+    ).to.be.revertedWithCustomError(currencyToken, "ERC20InsufficientAllowance");
+  });
+
+  it("Withdraw should fail if the currency balance is too low", async () => {
+    const balance = await currencyToken.balanceOf(receiver.address);
+    await currencyToken.connect(receiver).transfer(owner.address, balance);
+
+    await expect(
+      gateway
+        .connect(receiver)
+        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50)
+    ).to.be.revertedWithCustomError(currencyToken, "ERC20InsufficientBalance");
+  });
+
+  it("Withdraw should fail if the currency token is paused", async () => {
+    await currencyToken.pause();
+
+    await expect(
+      gateway
+        .connect(receiver)
+        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50)
+    ).to.be.revertedWithCustomError(currencyToken, "EnforcedPause");
   });
 
   it("Set feeAmount should fail if not called by owner", async () => {
@@ -153,7 +210,7 @@ describe("Gateway Contract", function () {
   });
 
   it("Set treasury address should succeed if called by owner", async () => {
-    expect(await gateway.treasuryAddress()).to.equal("0x0000000000000000000000000000000000000000");
+    expect(await gateway.treasuryAddress()).to.equal(treasury.address);
     await gateway.connect(owner).setTreasuryAddress("0xcCB2dDA531690E0eacf03338116Ea214c6379cD4");
     expect(await gateway.treasuryAddress()).to.equal("0xcCB2dDA531690E0eacf03338116Ea214c6379cD4");
   });
@@ -165,7 +222,6 @@ describe("Gateway Contract", function () {
       dataCurrencyToken
     );
 
-    const value = { value: ethers.parseUnits("1", "wei") };
 
     const receiverWithdrawCurrencyTokenInvalidAmount = structuredClone(
       receiverWithdrawCurrencyToken
@@ -175,7 +231,7 @@ describe("Gateway Contract", function () {
     await expect(
       gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawCurrencyTokenInvalidAmount, 100, 50, value)
+        .withdraw(1, receiverWithdrawCurrencyTokenInvalidAmount, 100, 50)
     )
       .to.to.be.revertedWithCustomError(gateway, "InvalidBridgingAmount")
       .withArgs(50, 1);
@@ -184,7 +240,6 @@ describe("Gateway Contract", function () {
   it("Withdraw should fail if colored coin briding amount is less then minTokenBridgingAmount", async () => {
     await gateway.connect(owner).registerToken(myToken.target, tokenId, "", "");
 
-    const value = { value: ethers.parseUnits("1", "wei") };
 
     const receiverWithdrawNonCurrencyTokenInvalidAmount = structuredClone(
       receiverWithdrawNonCurrencyToken
@@ -198,9 +253,7 @@ describe("Gateway Contract", function () {
           1,
           receiverWithdrawNonCurrencyTokenInvalidAmount,
           100,
-          50,
-          value
-        )
+          50)
     )
       .to.to.be.revertedWithCustomError(gateway, "InvalidBridgingAmount")
       .withArgs(50, 1);
@@ -214,7 +267,6 @@ describe("Gateway Contract", function () {
       dataCurrencyToken
     );
 
-    const value = { value: ethers.parseUnits("230", "wei") };
 
     const receiverWithdrawCurrencyTokenInvalidAmount = structuredClone(
       receiverWithdrawCurrencyToken
@@ -224,7 +276,7 @@ describe("Gateway Contract", function () {
     await expect(
       gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawCurrencyTokenInvalidAmount, 100, 30, value)
+        .withdraw(1, receiverWithdrawCurrencyTokenInvalidAmount, 100, 30)
     )
       .to.to.be.revertedWithCustomError(gateway, "InsufficientFee")
       .withArgs(50, 30);
@@ -272,28 +324,27 @@ describe("Gateway Contract", function () {
       expect(depositEvent?.args?.data).to.equal(dataArray[i]);
     }
 
-    const value = { value: ethers.parseUnits("250", "wei") };
 
-    const nativeTokenWalletBefore = await ethers.provider.getBalance(
+    const nativeTokenWalletBefore = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
-    const treasuryAddressBefore = await ethers.provider.getBalance(
+    const treasuryAddressBefore = await currencyToken.balanceOf(
       treasuryAddress
     );
 
     for (let i = 0; i < 100; i++) {
       const withdrawTx = await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50, value);
+        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50);
       const withdrawReceipt = await withdrawTx.wait();
       const withdrawEvent = withdrawReceipt.logs.find(
         (log: any) => log.fragment && log.fragment.name === "Withdraw"
       );
 
-      let nativeTokenWalletAfter = await ethers.provider.getBalance(
+      let nativeTokenWalletAfter = await currencyToken.balanceOf(
         nativeTokenWalletAddress
       );
-      let treasuryAddressAfter = await ethers.provider.getBalance(
+      let treasuryAddressAfter = await currencyToken.balanceOf(
         treasuryAddress
       );
 
@@ -349,12 +400,11 @@ describe("Gateway Contract", function () {
       depositTXs.push(depositTX);
     }
 
-    const value = { value: ethers.parseUnits("250", "wei") };
 
-    let nativeTokenWalletBefore = await ethers.provider.getBalance(
+    let nativeTokenWalletBefore = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
-    let treasuryAddressBefore = await ethers.provider.getBalance(
+    let treasuryAddressBefore = await currencyToken.balanceOf(
       treasuryAddress
     );
 
@@ -368,16 +418,16 @@ describe("Gateway Contract", function () {
 
       const withdrawTx = await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50, value);
+        .withdraw(1, receiverWithdrawCurrencyToken, 100, 50);
       const withdrawReceipt = await withdrawTx.wait();
       const withdrawEvent = withdrawReceipt.logs.find(
         (log: any) => log.fragment && log.fragment.name === "Withdraw"
       );
 
-      let nativeTokenWalletAfter = await ethers.provider.getBalance(
+      let nativeTokenWalletAfter = await currencyToken.balanceOf(
         nativeTokenWalletAddress
       );
-      let treasuryAddressAfter = await ethers.provider.getBalance(
+      let treasuryAddressAfter = await currencyToken.balanceOf(
         treasuryAddress
       );
 
@@ -399,28 +449,48 @@ describe("Gateway Contract", function () {
       expect(withdrawEvent?.args?.value).to.equal(200);
     }
   });
-  it("Direct Deposit should emit FundsDeposited event", async function () {
-    const gatewayAddress = await gateway.getAddress();
+  it("Fund should pull currency into the wallet and emit FundsDeposited", async function () {
     const nativeTokenWalletAddress = await nativeTokenWallet.getAddress();
-
-    const nativeTokenWalletBefore = await ethers.provider.getBalance(
+    const nativeTokenWalletBefore = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
+    const ownerBefore = await currencyToken.balanceOf(owner.address);
 
-    await expect(
-      owner.sendTransaction({
-        to: gatewayAddress,
-        value: ethers.parseUnits("100", "wei"),
-      })
-    )
+    await expect(gateway.fund(100))
       .to.emit(gateway, "FundsDeposited")
       .withArgs(owner.address, 100);
 
-    const nativeTokenWalletAfter = await ethers.provider.getBalance(
-      nativeTokenWalletAddress
+    expect(await currencyToken.balanceOf(nativeTokenWalletAddress)).to.equal(
+      nativeTokenWalletBefore + 100n
     );
+    expect(await currencyToken.balanceOf(owner.address)).to.equal(
+      ownerBefore - 100n
+    );
+  });
 
-    expect(nativeTokenWalletAfter).to.equal(nativeTokenWalletBefore + 100n);
+  it("Fund should fail without a currency allowance", async function () {
+    await currencyToken.approve(gateway.target, 0);
+
+    await expect(gateway.fund(100)).to.be.revertedWithCustomError(
+      currencyToken,
+      "ERC20InsufficientAllowance"
+    );
+  });
+
+  it("Gateway should reject native value", async function () {
+    await expect(
+      owner.sendTransaction({
+        to: gateway.target,
+        value: ethers.parseUnits("100", "wei"),
+      })
+    ).to.be.reverted;
+  });
+
+  it("currencyToken should return the wallet currency", async function () {
+    expect(await gateway.currencyToken()).to.equal(currencyToken.target);
+    expect(await nativeTokenWallet.currencyToken()).to.equal(
+      currencyToken.target
+    );
   });
 
   it("Deposit should emit TTLExpired if TTL expired", async () => {
@@ -452,8 +522,10 @@ describe("Gateway Contract", function () {
   });
 
   let tokenId = 2n;
+  let currencyToken: any;
   let owner: any;
   let receiver: any;
+  let treasury: any;
   let gateway: any;
   let nativeTokenPredicate: any;
   let nativeTokenWallet: any;
@@ -467,8 +539,10 @@ describe("Gateway Contract", function () {
   beforeEach(async function () {
     const fixture = await loadFixture(deployGatewayFixtures);
 
+    currencyToken = fixture.currencyToken;
     owner = fixture.owner;
     receiver = fixture.receiver;
+    treasury = fixture.treasury;
     gateway = fixture.gateway;
     nativeTokenPredicate = fixture.nativeTokenPredicate;
     nativeTokenWallet = fixture.nativeTokenWallet;

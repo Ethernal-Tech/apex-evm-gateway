@@ -7,6 +7,32 @@ import {
 } from "./fixtures";
 
 describe("NativeTokenWallet Contract", function () {
+  it("Initialize should fail if the currency token is not a contract", async () => {
+    const NativeTokenWallet = await ethers.getContractFactory("NativeTokenWallet");
+    const logic = await NativeTokenWallet.deploy();
+    const Proxy = await ethers.getContractFactory("ERC1967Proxy");
+
+    for (const currency of [ethers.ZeroAddress, receiver.address]) {
+      await expect(
+        Proxy.deploy(
+          logic.target,
+          NativeTokenWallet.interface.encodeFunctionData("initialize", [currency])
+        )
+      )
+        .to.be.revertedWithCustomError(NativeTokenWallet, "NotContractAddress")
+        .withArgs(currency);
+    }
+  });
+
+  it("Should reject native value", async () => {
+    await expect(
+      owner.sendTransaction({
+        to: nativeTokenWallet.target,
+        value: ethers.parseUnits("1", "wei"),
+      })
+    ).to.be.reverted;
+  });
+
   it("SetDependencies should fail if Predicate is Zero Address", async () => {
     await expect(
       nativeTokenWallet.connect(owner).setDependencies(ethers.ZeroAddress)
@@ -49,8 +75,8 @@ describe("NativeTokenWallet Contract", function () {
 
     const randomAmount = Math.floor(Math.random() * 1000000 + 1);
 
-    const receiverBalanceBefore = await ethers.provider.getBalance(receiver);
-    const nativeTokenWalletBefore = await ethers.provider.getBalance(
+    const receiverBalanceBefore = await currencyToken.balanceOf(receiver);
+    const nativeTokenWalletBefore = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
 
@@ -63,8 +89,8 @@ describe("NativeTokenWallet Contract", function () {
       .connect(nativeTokenPredicateContract)
       .deposit(receiver.address, randomAmount, 1, true);
 
-    const receiverBalanceAfter = await ethers.provider.getBalance(receiver);
-    const nativeTokenWalletAfter = await ethers.provider.getBalance(
+    const receiverBalanceAfter = await currencyToken.balanceOf(receiver);
+    const nativeTokenWalletAfter = await currencyToken.balanceOf(
       nativeTokenWalletAddress
     );
 
@@ -76,6 +102,7 @@ describe("NativeTokenWallet Contract", function () {
     );
   });
 
+  let currencyToken: any;
   let owner: any;
   let receiver: any;
   let nativeTokenPredicate: any;
@@ -84,6 +111,7 @@ describe("NativeTokenWallet Contract", function () {
   beforeEach(async function () {
     const fixture = await loadFixture(deployGatewayFixtures);
 
+    currencyToken = fixture.currencyToken;
     owner = fixture.owner;
     receiver = fixture.receiver;
     nativeTokenPredicate = fixture.nativeTokenPredicate;

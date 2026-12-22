@@ -66,12 +66,12 @@ describe("Destination check", function () {
       chainId,
       await a.gateway.getAddress(),
     );
-    const before = await ethers.provider.getBalance(a.receiver.address);
+    const before = await a.currencyToken.balanceOf(a.receiver.address);
     await expect(a.gateway.deposit(SIG, SIG, data)).to.emit(
       a.gateway,
       "Deposit",
     );
-    expect(await ethers.provider.getBalance(a.receiver.address)).to.equal(
+    expect(await a.currencyToken.balanceOf(a.receiver.address)).to.equal(
       before + 1000n,
     );
     expect(await a.nativeTokenPredicate.lastBatchId()).to.equal(1);
@@ -86,12 +86,12 @@ describe("Destination check", function () {
       chainId,
       await a.gateway.getAddress(),
     );
-    const before = await ethers.provider.getBalance(b.receiver.address);
+    const before = await b.currencyToken.balanceOf(b.receiver.address);
     await expect(
       b.gateway.deposit(SIG, SIG, data),
     ).to.be.revertedWithCustomError(b.nativeTokenPredicate, "WrongDestination");
     expect(await b.nativeTokenPredicate.lastBatchId()).to.equal(0);
-    expect(await ethers.provider.getBalance(b.receiver.address)).to.equal(
+    expect(await b.currencyToken.balanceOf(b.receiver.address)).to.equal(
       before,
     );
   });
@@ -162,12 +162,12 @@ describe("Destination check", function () {
       ),
       ethers.zeroPadValue("0x01", 32),
     ]);
-    const before = await ethers.provider.getBalance(a.receiver.address);
+    const before = await a.currencyToken.balanceOf(a.receiver.address);
     await expect(
       a.gateway.deposit(SIG, SIG, data),
     ).to.be.revertedWithCustomError(a.nativeTokenPredicate, "InvalidPayload");
     expect(await a.nativeTokenPredicate.lastBatchId()).to.equal(0);
-    expect(await ethers.provider.getBalance(a.receiver.address)).to.equal(
+    expect(await a.currencyToken.balanceOf(a.receiver.address)).to.equal(
       before,
     );
   });
@@ -230,7 +230,7 @@ describe("Destination check", function () {
     expect(await a.validatorsc.lastConfirmedValidatorsSet()).to.equal(1);
   });
 
-  it("version is 1.0.3", async () => {
-    expect(await a.gateway.version()).to.equal("1.0.3");
+  it("version is 1.1.0", async () => {
+    expect(await a.gateway.version()).to.equal("1.1.0");
   });
 });

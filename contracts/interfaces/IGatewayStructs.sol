@@ -94,9 +94,9 @@ interface IGatewayStructs {
     error TokenAddressAlreadyRegistered(address addr);
     error TokenIdAlreadyRegistered(uint16 tokenId);
     error TokenNotRegistered(uint16 tokenId);
-    error TransferFailed();
     error WrongDestination();
     error WrongValidatorsSetValue();
-    error WrongValue(uint256 expected, uint256 received);
     error CurrencyTokenId();
+    error CurrencyTokenAddress();
+    error ReceiverNotAllowed(address receiver, uint16 tokenId);
 }

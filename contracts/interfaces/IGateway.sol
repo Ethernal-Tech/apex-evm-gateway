@@ -15,7 +15,20 @@ interface IGateway is IGatewayStructs {
         ReceiverWithdraw[] calldata _receivers,
         uint256 _fee,
         uint256 _operationFee
-    ) external payable;
+    ) external;
+
+    function fund(uint256 _amount) external;
+
+    function pause() external;
+
+    function unpause() external;
+
+    function currencyToken() external view returns (address);
+
+    function isReceiverAllowed(
+        uint16 tokenId,
+        address receiver
+    ) external view returns (bool);
 
     function updateValidatorsChainData(
         bytes calldata _signature,

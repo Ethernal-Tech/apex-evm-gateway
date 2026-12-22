@@ -73,10 +73,9 @@ describe("LockMint/UnlockBurn", function () {
         nativeTokenWalletAddress
       );
 
-      const value = { value: ethers.parseUnits("250", "wei") };
       await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawMixTokens, 100, 50, value);
+        .withdraw(1, receiverWithdrawMixTokens, 100, 50);
 
       expect(await myToken.balanceOf(receiver.address)).to.equal(
         receiverBalanceToken1 - BigInt(receiverWithdrawMixTokens[1].amount)
@@ -147,10 +146,9 @@ describe("LockMint/UnlockBurn", function () {
 
       await myToken.connect(receiver).approve(nativeTokenWalletAddress, 1001);
 
-      const value = { value: ethers.parseUnits("250", "wei") };
       await gateway
         .connect(receiver)
-        .withdraw(1, receiverWithdrawMixTokens, 100, 50, value);
+        .withdraw(1, receiverWithdrawMixTokens, 100, 50);
 
       await myToken.connect(receiver).approve(nativeTokenWalletAddress, 1001);
 
