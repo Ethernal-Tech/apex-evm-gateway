@@ -344,7 +344,7 @@ contract Gateway is
             ).isReceiverAllowed(_receiver, _tokenId, _tokenId == currencyTokenId);
     }
 
-    /// @notice Address of the ERC20 token used as the chain currency.
+    /// @notice Address of the TIP-20 stablecoin used as the chain currency (OUSD on Tempo).
     /// @dev Stored in NativeTokenWallet, which holds and pays out the currency.
     function currencyToken() external view returns (address) {
         return

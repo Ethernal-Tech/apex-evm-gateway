@@ -45,7 +45,8 @@ contract NativeTokenWallet is
     /// mapping tokenId to TokenInfo struct
     mapping(uint16 => TokenInfo) private tokenInfo;
 
-    /// @notice ERC20 token used as the chain currency (fees, currency transfers, relayer fee).
+    /// @notice TIP-20 stablecoin used as the chain currency (OUSD on Tempo). Fees, the relayer
+    ///         fee and currency payouts are paid in it.
     address public currencyToken;
 
     // When adding new variables use one slot from the gap (decrease the gap array size)
@@ -57,8 +58,9 @@ contract NativeTokenWallet is
         _disableInitializers();
     }
 
-    /// @param _currencyToken ERC20 token used as the chain currency. The chain has no usable
-    ///        native coin, so currency payouts are token transfers from this wallet.
+    /// @param _currencyToken TIP-20 stablecoin used as the chain currency (OUSD on Tempo); fees
+    ///        are paid in it. Tempo has no native coin, so currency payouts are transfers of
+    ///        this token from this wallet.
     function initialize(address _currencyToken) public initializer {
         __Ownable_init(msg.sender);
         __UUPSUpgradeable_init();
